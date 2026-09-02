@@ -251,3 +251,4 @@ AI Worker
 </ul>
 <p>V1에서는 Single-AZ로 시작하지만 향후 요구 RTO가 짧아지거나 서비스 중요도가 높아지면 Multi-AZ 전환을 검토한다.</p>
 <p>KeepGo의 DB는 사용자 데이터뿐만 아니라 YouTube 동기화 진행 상태, AI 분석 결과 및 재시도 정보를 저장하며 서비스 흐름 전반에 관여한다. DB가 유실되면 사용자 데이터 손실뿐만 아니라 외부 API 재호출과 AI 재분석으로 추가적인 시간과 비용이 발생할 수 있다. 또한 소수 인원이 PostgreSQL의 백업, 복구, 패치 및 모니터링을 직접 관리하는 운영 부담을 줄이기 위해 운영 DB는 RDS for PostgreSQL로 구성한다.</p>
+<!-- notionvc: 6fa50e0b-325e-402c-8fa4-96cdd381b5da -->
