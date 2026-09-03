@@ -395,12 +395,18 @@ ALB, NAT Gateway, Bastion Host, Auto Scaling Group, 다중 EC2는 우선순위�
 
 Root는 인프라 담당자만 공유하고 팀원별 작업·로그 권한 제공
 
-| 팀원 | 작업 | 권한 |
-| --- | --- | --- |
-| 클라우드 | 같은 인프라 작업을 실행
-root 계정 공유 | admin |
-| AI , 풀스텍 | IAM 사용자 등록
-로그 확인 | CloudWatchLogsReadOnlyAccess |
+
+팀원 | 작업 | 권한
+-- | -- | --
+클라우드 | 같은 인프라 작업을 실행 |  
+root 계정 공유 | admin |  
+AI , 풀스텍 | IAM 사용자 등록 |  
+로그 확인 | CloudWatchLogsReadOnlyAccess |  
+
+
+<!-- notionvc: 157489b2-1ef1-4249-8de8-0b31ec352dd4 --><!--EndFragment-->
+</body>
+</html>
 1. 보안그룹
     
     vpc가 디폴트이기 때문에 Public EC2와 RDS 접근 범위를 최소화한다. 
