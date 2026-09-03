@@ -298,7 +298,7 @@ Public Cloud의 접근 제어, 암호화 및 네트워크 격리를 통해 보�
 | MySQL, PostgreSQL 지원 | 둘 다 가능 |  |  |
 | 외부 API와의 연계 |  |  |  |
 | Gemini API | 외부 API로 호출 | Vertex AI, BigQuery | 둘 다 가능 |
-| Vertex는 머신러닝 학습 지원이며, BigQuery는 큰데이터 처리 및 분석에서 강점이기에 서비스에는 큰 메리트가 없는 것으로 판단 |  |  |  |
+|  |  |  | Vertex는 머신러닝 학습 지원이며, BigQuery는 큰데이터 처리 및 분석에서 강점이기에 서비스에는 큰 메리트가 없는 것으로 판단 |
 | GoogleMap API | 외부 API로 호출 | 외부 API로 호출 | 둘 다 가능 |
 | 기술 지원과 문서 | 최상 | 상 | 둘 다 가능 |
 
@@ -395,18 +395,12 @@ ALB, NAT Gateway, Bastion Host, Auto Scaling Group, 다중 EC2는 우선순위�
 
 Root는 인프라 담당자만 공유하고 팀원별 작업·로그 권한 제공
 
-
-팀원 | 작업 | 권한
--- | -- | --
-클라우드 | 같은 인프라 작업을 실행 |  
-root 계정 공유 | admin |  
-AI , 풀스텍 | IAM 사용자 등록 |  
-로그 확인 | CloudWatchLogsReadOnlyAccess |  
-
-
-<!-- notionvc: 157489b2-1ef1-4249-8de8-0b31ec352dd4 --><!--EndFragment-->
-</body>
-</html>
+| 팀원 | 작업 | 권한 |
+| --- | --- | --- |
+| 클라우드 | 같은 인프라 작업을 실행
+root 계정 공유 | `admin` |
+| AI , 풀스텍 | IAM 사용자 등록
+로그 확인 | `CloudWatchLogsReadOnlyAccess` |
 1. 보안그룹
     
     vpc가 디폴트이기 때문에 Public EC2와 RDS 접근 범위를 최소화한다. 
@@ -457,8 +451,9 @@ AI , 풀스텍 | IAM 사용자 등록 |  
     - Google OAuth 운영 Callback 주소를 안정적으로 유지
     - 서비스 신뢰도 확보
     - 서버 변경 시에도 사용자에게 동일한 주소 제공
-    - 비용이 크지않음 2200원 확인
+    - 비용이 크지않음
 
+!image.png
 
 1. **EC2**
     - EC2 사이징
@@ -540,7 +535,10 @@ AI , 풀스텍 | IAM 사용자 등록 |  
 
 **태그 방식**
 
-latest 쓰지말고 깃허브 커밋 sha를 사용한다. 현재 어떤 코드가 운영 중인지 추적하고 이전 Image로 rollback할 수 있게 하기 위해서
+keepgo-backend:<commit-sha>
+keepgo-ai:<commit-sha>
+
+식으로 latest 쓰지말기 현재 어떤 코드가 운영 중인지 추적하고 이전 Image로 rollback할 수 있게 하기 위해서
 
 - ECR에서는 Lifecycle Policy를 적용하여 최근 배포 이미지 일부만 유지하고, EC2에서는 배포 과정에서 사용하지 않는 Docker Image를 주기적으로 정리한다. 최근 이미지 일부는 Rollback을 위해 보존한다.
 
