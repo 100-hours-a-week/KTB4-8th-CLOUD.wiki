@@ -398,9 +398,9 @@ Root는 인프라 담당자만 공유하고 팀원별 작업·로그 권한 제�
 | 팀원 | 작업 | 권한 |
 | --- | --- | --- |
 | 클라우드 | 같은 인프라 작업을 실행
-root 계정 공유 | `admin` |
+root 계정 공유 | admin |
 | AI , 풀스텍 | IAM 사용자 등록
-로그 확인 | `CloudWatchLogsReadOnlyAccess` |
+로그 확인 | CloudWatchLogsReadOnlyAccess |
 1. 보안그룹
     
     vpc가 디폴트이기 때문에 Public EC2와 RDS 접근 범위를 최소화한다. 
