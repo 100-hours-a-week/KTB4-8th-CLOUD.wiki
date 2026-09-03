@@ -169,7 +169,7 @@ YouTube 좋아요 수집, 콘텐츠 분석, 장소·이벤트 구조화는 추�
 
 ### → 팀이 운영 가능한 수준 유지
 
-현재 KeepGo는 초기 사용자 약 140명을 대상으로 검증하는 단계이며, 클라우드 담당자 2명이 인프라를 구축하고 운영한다.
+현재 KeepGo는 초기 사용자 약 140명을 대상으로 검증하는 단계이며, 클라우드 담당자 2명이 인프라를 구축하고 운영한다. 
 
 프로젝트 개발 기간은 약 3개월이며, 서비스 핵심 기능에서 외부 API 의존성이 높다.
 
@@ -188,8 +188,6 @@ KeepGo의 주요 기능은 다음과 같은 외부 API에 의존한다.
 
 특히 AI 분석 결과가 유실될 경우 다시 분석하는 과정에서 외부 AI API 호출 비용과 처리 시간이 발생한다.
 
-### → 장애 허용 수준
-
 #### 사전 서비스 특성 정의
 
 - 초기 사용자는 약 140명 규모이다.
@@ -203,18 +201,6 @@ KeepGo의 주요 기능은 다음과 같은 외부 API에 의존한다.
 
 그러나 사용자 연동 정보, 동기화 상태, 분석 결과의 유실은 대규모 재처리와 외부 AI API 비용이 발생하므로 복구 가능성은 상대적으로 중요하다.
 
-따라서 KeepGo에서는
-
-> **실시간성보다 정확성과 복구 가능성이 더 중요하다.**
-> 
-
-### → 재해 복구 필요성
-
-- 스타트업인 만큼 고객 만족도와 신뢰를 지킬 수 있는 비즈니스 연속성 확보
-    - 사용자 신뢰 하락이 서비스 손실로 이어짐
-- 복구 비용 등 한정된 자원에서 재정적 손실 최소화
-- 비자발적 사용자 이탈 방지
-
 ### → 데이터 및 기능 중요도
 
 | 데이터/기능 | 중요 포인트 |
@@ -225,27 +211,6 @@ KeepGo의 주요 기능은 다음과 같은 외부 API에 의존한다.
 | 좋아요 동기화 처리 속도 | 즉시성 낮음 — 늦어도 최종 완료되면 됨 |
 | 서비스 자체 가용성 | 초기에는 짧은 중단 허용 |
 
-### → 초기 RTO / RPO 기준
-
-| 수준 | RTO | RPO | 항목 |
-| --- | --- | --- | --- |
-| 치명적 | 1~2시간 | 15분~1시간 | 사용자 계정·연동 정보, 대화 조건·추천 기록, 사용자가 저장한 코스 |
-| 높음 | 4시간 | 4시간 | AI 분석 결과, Sync 작업 상태 |
-| 보통 | 1일 | 1일 | YouTube 좋아요 원본 |
-| 낮음 | 2~3일 | 2~3일 | 기타 장애 사항 |
-
-https://blog.naver.com/ahtid/224172298060
-
-### → Application 서버
-
-Application 서버 장애 시 서비스 이용 자체는 중단될 수 있다.
-
-다만 앱 서버 자체보다 DB에 저장된 사용자 및 분석 데이터의 유실이 복구 측면에서 더 큰 영향을 가진다.
-
-따라서 V1에서는 단일 인스턴스 구성도 고려한다.
-
----
-
 ### → DB
 
 사용자 계정, 연동 정보, 분석 결과, 추천 및 저장 데이터 등 복구가 필요한 데이터가 DB에 집중된다.
@@ -254,113 +219,7 @@ Application 서버 장애 시 서비스 이용 자체는 중단될 수 있다.
 
 중복성, 단일 장애점 제거, 복제, 고가용성 클러스터 등은 V2부터 고려한다.
 
-### → 배포 빈도
-
-앞서 정의한 사용자는 주로 20~30대이며 “여행지”, “팝업”, “기간한정”, “이벤트”에 집중하는 만큼 빠른 트렌드에 민감한 사용자 층인 만큼 빠른 피드백 반영과 별도로 무언가를 하지 않아도 유저의 문제를 해결해주는 서비스이므로 적절한 순간에 사용자의 니즈를 충족시켜야하는 만큼 빠르고 많은 배포를 지향한다.
-
-KeepGo는 초기 검증 단계의 서비스이며 6명의 팀원이 기능을 병렬로 개발한다.
-
-추천 품질과 사용자 흐름은 초기 사용자 피드백에 따라 반복적으로 수정될 가능성이 있다.
-
-반복적인 운영 배포는 CI/CD를 통해 자동화하고, Cloud 담당자는 반복적인 배포 작업보다는 장애 대응, 인프라 변경, 아키텍처 개선에 집중하는 방향을 지향한다.
-
-초기 운영 배포 빈도는 주 2~3회 수준을 가정한다.
-
-### 대표 10분 사용 상세 Flow
-
-```
-서비스 최초 진입
-↓
-사용자 인증 상태 확인
-↓
-Google 소셜 로그인
-↓
-로그인으로 트리거 YouTube Sync 요청                         [HTTP 1회]
-프론트 측에서 동기화 요청을 비동기(=async/await)로
-    ↓
-    YouTube 좋아요 목록 조회                    [YouTube API]
-    ↓
-    Shorts 여부 판별                           [Backend]
-    ↓
-    분석 대상 신규 Shorts M개
-    ↓
-   신규 Shorts 목록 N_short개
-        ↓
-Backend → AI Server 분석 요청
-        [Internal HTTP 1회]
-        ↓
-AI Server에서 Batch 단위로 분할
-        ↓
-────────────────────────────────────
-Batch 단위 Gemini 영상 분석
-        ↓
-영상 정보 추출 + 정규화 JSON
-+ KeepGo 저장 대상 여부 동시 판별      [Gemini]
-
-※ 장소·이벤트 관련 정보가 없는 Shorts는
-   결과 반환 대상에서 제외
-        ↓
-장소·이벤트 관련 콘텐츠만 반환
-────────────────────────────────────
-        ↓
-추출된 장소·이벤트 실제성 검증          [Gemini Grounding]
-        ↓
-검증된 장소의 주소·좌표·Place 정보 조회 [지도/Place API]
-        ↓
-Content / Place / Event
-및 관계 데이터 저장                    [PostgreSQL Write]
-    ─────────────────────────────────
-    ↓
-Sync 상태 갱신                              [PostgreSQL Write]
-↓
-챗봇 진입
-↓
-유효한 추천 대화 세션및 기존 Context 조회     [PostgreSQL Read]
-↓
-사용자 자연어 발화                           [HTTP 1회 / Turn]
-↓
-기존 Context + 신규 발화를 기반으로
-위치·날짜·외출 가능시간·카테고리·query
-추출 및 갱신                                [Gemini]
-↓
-갱신된 Context / 대화 상태 저장              [PostgreSQL Write]
-↓
-챗봇 응답 및 현재 추출 조건 화면 표시
-↓
-필요 시 사용자 추가 발화                     [HTTP +1회 / Turn]
-    ↓
-    Context 조회·갱신 및 Gemini 처리 반복
-↓
-사용자가 위치·날짜·시간·카테고리 직접 수정
-    ※ 수정값도 바로 반영
-↓
-'추천받기' 클릭                              [HTTP 1회]
-↓
-최종 수정값을 Backend에 한 번에 전달
-    ↓
-   ───────────────────────────────── 추천 내부
-    최종 조건 및 상태 저장                        [PostgreSQL Write]
-    ↓
-    사용자 저장 Place/Event 후보 조회             [PostgreSQL Read]
-    ↓
-    지역·반경·기간 등 정형 조건 1차 필터링         [Backend + PostgreSQL]
-    ↓
-    정성 조건 기반 후보 재순위                    [Gemini]
-    ↓
-    재순위 결과 검증                             [Backend]
-    ↓
-    거리·시간 정보를 기준으로
-    코스 조합 판단 + 코스 제목 생성               [Gemini]
-     ↓
-    거리·이동시간 계산                           [지도/Route API]
-     ─────────────────────────────────
-    ↓
-    추천 결과 반환
-↓
-사용자가 조건을 수정해 재추천 가능                [HTTP +1회/재추천]
-```
-
-사용자는 추천 결과를 확인한 뒤 조건을 변경하여 **재추천**을 요청할 수 있다
+**사용자 플로우**
 
 ```
 1. YouTube에서 가고 싶은 장소나 콘텐츠를 발견한다.
@@ -391,8 +250,6 @@ YouTube 계정 연동 및 동기화 - 30초 ~ 2분
 | AI 추천 | 호출 빈도는 낮지만 외부 AI 응답 대기 존재 |
 | PostgreSQL | Sync는 Write-heavy, 추천은 Read-heavy |
 
-## Docker 컨테이너 구성 설계
-
 ### 1. On-Premise vs Cloud
 
 **On-Premise** - 조직이 서버, 스토리지, 네트워크, 보안 장비 등을 자체 데이터센터나 사내 서버실에 직접 구축 · 운영하는 방식
@@ -409,7 +266,7 @@ YouTube 계정 연동 및 동기화 - 30초 ~ 2분
 **Cloud(Off-Premise)** - 사업자가 보유한 데이터센터와 인터넷을 통해 서버, 스토리지, 네트워크 등의 IT자원을 필요한 만큼 빌려 사용하는 방식
 AWS, Azure, GCP같은 클라우드 서비스
 스타트업이라는 환경에서 2명이 인프라 담당자이기 때문에 초기 구축 비용과 인력 · 시간 소요, 확장성 제한이라는 단점이 모두 안 맞기 때문에 Cloud를 선택하였다.
-하이브리드 클라우드는 생각해봤는가?
+
 하이브리드 클라우드 - 핵심 데이터는 온프레미스(프라이빗 클라우드)에 저장하고, 트래픽이 갑자기 몰리거나 일시적인 작업에는 퍼블릭 클라우드를 활용
 → 위와 같은 이유로 사내 서버를 둘 여유가 없으며 AWS나 GCP같은 클라우드 서비스를 사용할 예정. 또한 서비스 특성상 보안에 취약한 정보가 적어서 따로 고려하지 않음.
 Public Cloud의 접근 제어, 암호화 및 네트워크 격리를 통해 보호가 가능한 수준으로 상정
@@ -433,7 +290,7 @@ Public Cloud의 접근 제어, 암호화 및 네트워크 격리를 통해 보�
 | --- | --- | --- | --- |
 | 팀 숙련도 | 기존 사용 경험 보유 | 처음 사용하는 서비스 |  |
 | 추가 학습 필요 | AWS |  |  |
-| 현재 크레딧 | 약 90만원 + $200(6개월) | $300 90일동안 사용 | 둘 다 가능 |
+| 현재 크레딧 | $200(6개월) | $300 90일동안 사용 | 둘 다 가능 |
 | 필요한 서비스 제공 여부 |  |  |  |
 | Compute | EC2 제공 | Compute Engine 제공 | 둘 다 가능 |
 | DB | RDS 제공 |  |  |
@@ -466,28 +323,12 @@ NAVER Cloud, KakaoCloud, 가비아 등 국내 클라우드 플랫폼도 검토�
 네이버 73,630원 - NAVER CLOUD PLATFORM 요금계산기
 (2vCPU, 4GB RAM) 기준
 
-### 크레딧
-
-> 현재, 약 90만원의 AWS 크레딧 지원을 받을 예정이다. AWS 크레딧은 KeepGo V1의 초기 현금 지출을 줄이는 근거로 활용하지만, 장기적인 클라우드 선택 근거로 사용하지 않는다. 크레딧 적용 전 정상 비용도 함께 산정하고, 잔액·만료일·적용 서비스를 확인한 뒤 예산 알림을 설정한다.
-> 
-
 ### 서비스 규모
 
 > KeepGo V1은 최대 순간 동시 사용자 14명과 약 0.14 burst RPS를 가정하므로 단일 EC2로 시작한다. 다만 핵심 부하는 Client 요청량이 아니라 YouTube Sync로 인해 발생하는 다수의 AI 분석 작업이다. 따라서 Backend 요청과 Worker 작업을 분리해 관찰하고, 실제 작업량과 대기열이 증가할 경우 Worker 분리, SQS, 다중 EC2 및 Auto Scaling을 재검토한다.
 > 
 
 ### 2. 애플리케이션 구성요소 결정
-
-| 구분 | 구성요소 | 역할 |
-| --- | --- | --- |
-| 내부 | Frontend | 사용자 UI, 챗봇 입력 및 추천 결과 표시 |
-| 내부 | Backend API | 인증, 사용자 요청 처리, YouTube 연동, 서비스 흐름 제어 |
-| 내부 | AI FastAPI | 챗봇 처리 및 코스 추천 등 실시간 AI 요청 처리 |
-| 내부 | AI Worker | YouTube Shorts 콘텐츠 분석 등 장시간 Background 작업 처리 |
-| 내부 | PostgreSQL | Backend와 AI가 공동으로 사용하는 영속 데이터 저장소 |
-| 외부 | YouTube API | 좋아요 영상 목록 조회 |
-| 외부 | Gemini / Grounding | 콘텐츠 분석, 의도 추출, 재순위, 검증 등 AI 처리 |
-| 외부 | Map / Place / Route API | 장소 정보 조회, 좌표 검증, 이동 거리·시간 계산 |
 
 #### 주요 결정사항
 
@@ -497,8 +338,7 @@ NAVER Cloud, KakaoCloud, 가비아 등 국내 클라우드 플랫폼도 검토�
 - YouTube Shorts 분석은 일반 HTTP 요청과 분리하여 **AI Worker**가 담당한다.
 - 챗봇 및 코스 추천은 사용자가 결과를 기다리는 일반 HTTP 요청이므로 **AI FastAPI**에서 처리한다.
 - YouTube, Gemini, Grounding, Map/Place/Route API는 내부 실행 구성요소가 아닌 **외부 의존성**으로 분류한다.
-- Reverse Proxy는 이후 외부 진입 경로 설계에서 결정한다.
-- 분석 대상 수에는 별도의 상한을 두지 않지만, **AI Worker의 동시 처리량은 제한**한다.
+- 분석 대상 수에는 별도의 상한을 두지 않지만, AI Worker의 동시 처리량은 제한한다.
 - Gemini API는 요청 1회당 최대 10개 영상을 처리하므로 Worker는 분석 대상을 **최대 10개 단위 Batch**로 구성한다.
 - Worker 내부에서는 여러 Batch를 병렬 처리할 수 있으며, 실제병렬 작업 갯수는 Gemini API 제한과 PoC/부하테스트 결과를 기준으로 결정한다
 
@@ -543,198 +383,292 @@ YouTube 동기화 한 번으로 여러 Shorts 분석 작업이 발생하며, 분
 
 ---
 
-### 3. Docker 사용 여부 결정
+1. VPC
 
-Docker - 컨테이너 기반 가상화 플랫폼으로 응용 프로그램과 그 종속성을 격리된 환경인 컨테이너로 패키징하여 실행하는 기술
+V1환경에서 단일 EC2 사용하기 때문에 별도의 Public/Private subnet을 설계하지 않고 Default VPC를 사용한다.
 
-EC2 내부에서 실행하는 방식
+ALB, NAT Gateway, Bastion Host, Auto Scaling Group, 다중 EC2는 우선순위에서 내려간다.
 
-1. EC2 Host에 런타임과 애플리케이션을 직접 설치
-2. Docker Image를 생성해 Container로 실행
+추후 확장에서 퍼블릭 서브넷과 프라이빗 서브넷을 나눠서 배치한다.
 
-단점으로 먼저 비교한다.
+1. IAM
 
-**Host**
+Root는 인프라 담당자만 공유하고 팀원별 작업·로그 권한 제공
 
-- 서버마다 런타임과 라이브러리를 직접 설치해야함
-- 애플리케이션 간 의존성이나 런타임 버전이 충돌할 수 있음
-- 개발 ↔ 테스트 ↔ 운영 환경의 차이가 발생하기 쉬움
-- Backend와 Worker를 독립적으로 재시작하거나 관리하기 어려움
-
-**Docker**
-
-- Dockerfile 작성과 Image 빌드라는 과정이 추가됨
-- Docker Runtime과 Container 상태를 운영해야함
-- Image 크기와 보안 취약점을 관리해야함
-- Image 저장소와 Tag관리가 필요함
-
-KeepGo V1은 EC2 한 대에서 시작하지만 Frontend, Backend, Worker 등 서로 다른 역할의 프로세스를 실행한다. 
-특히 일반 사용자 요청을 처리하는 Backend와 장시간 실행되는 YouTube Sync,AI 분석 Worker는 실행과 재시작을 분리할 필요가 있다.
-
-Host에 런타임과 의존성을 직접 설치할 경우, 프로세스가 추가될수록 서버 설정과 배포 절차가 복잡해지고 새로운 서버에서 동일한 환경을 재현하기 어려워진다.
-Docker를 사용하면 애플리케이션 실행 환경을 Image로 정의하고, 
-검증한 동일 Image를 개발·테스트·운영 단계에서 사용할 수 있다. 
-팀의 운영 인원이 적은 상황에서 서버별 환경 차이와 수동 설치 작업을 줄일 수 있다는 점이 Docker 운영 비용보다 크다고 판단하였다.
-
-### 4. 컨테이너 / 이미지 경계 결정
-
-KeepGo V1은 약 140명의 초기 사용자를 대상으로 하는 검증 단계이므로, 필요한 실행 격리는 확보하되 배포·모니터링·장애 대응 대상이 불필요하게 늘어나지 않도록 Container와 Image 수를 최소화한다.
-
-Backend와 AI는 Runtime과 Dependency가 다르고, 일반 API 처리와 장시간 AI 분석이라는 처리 특성도 다르므로 별도 Container와 별도 Image로 구성한다.
-
-AI API와 AI Worker는 실행 역할은 다르지만 동일한 Python 코드베이스와 Dependency, 공통 AI 로직을 사용하므로 하나의 Image를 공유하고 실행 Command만 분리한다.
-
-React는 정적 Build 결과를 Nginx에서 직접 제공할 수 있으므로 별도의 Frontend Runtime Container를 두지 않는다.
-
-AI 비동기 작업은 별도의 Redis나 Message Broker를 추가하지 않고 PostgreSQL 기반 Job Queue로 처리하므로, V1에서는 Redis를 사용하지 않는다.
-
-| 구성요소 | Container | Image | 결정 | Container 경계 결정 이유 |
-| --- | --- | --- | --- | --- |
-| Frontend (React) | 별도 Runtime X | Nginx에 포함 | React 정적 Build | React는 운영 시 별도 Node 프로세스가 필요하지 않으므로 독립 Runtime Container를 두지 않고, Build 결과를 Nginx가 제공 |
-| Backend (Spring Boot) | O | O | 독립 Container | AI와 Runtime(JVM/Python), Dependency, 배포·재시작 단위가 다르므로 독립 Container로 분리 |
-| AI API (FastAPI) | O | AI Worker와 공유 | 독립 Container | 사용자 요청 처리 프로세스가 장시간 AI 분석 작업의 자원 사용이나 장애에 영향을 받지 않도록 Worker와 실행 단위를 분리 |
-| AI Worker | O | AI API와 공유 | 독립 Container | 장시간 Background 분석을 API 요청 처리와 격리하고, 분석량 증가 시 Worker만 독립적으로 재시작·확장할 수 있도록 분리 |
-| Nginx | O | O | Reverse Proxy + FE 정적 서빙 | Spring Boot와 Runtime·역할·재시작 단위가 다르며, 외부 진입 및 정적 파일 제공을 Application 프로세스와 분리하기 위해 독립 Container로 구성 |
-| Redis | X | - | 미사용 | V1에서는 Redis를 사용하는 기능이 없으며 AI 작업도 PostgreSQL 기반 Job Queue로 처리하므로 별도 Container를 추가하지 않음 |
-| PostgreSQL | Application Container X | - | Amazon RDS 사용 |  |
-
-### Reverse Proxy 결정
-
-KeepGo V1은 React Frontend와 Spring Boot Backend가 분리되어 있으므로 외부 요청을 하나의 진입점에서 받아 정적 파일 요청과 API 요청을 구분할 필요가 있다.
-외부 진입 방식으로 Spring Boot 직접 공개, ALB, Nginx Reverse Proxy를 검토하였다.
-
-- Spring Boot 직접 공개 방식은 구성이 단순하지만 Frontend와 Backend의 진입점을 통합하기 어렵고 Application Port를 외부에 직접 노출해야 한다.
-- ALB는 HTTPS 처리와 향후 다중 EC2 확장에 유리하지만, 현재 KeepGo V1은 약 140명 규모의 초기 검증 단계이며 단일 EC2 운영을 전제로 하므로 비용과 구성 복잡도가 상대적으로 크다고 판단하였다.
-
-따라서 V1에서는 **Nginx를 별도 Container로 구성하여 외부 단일 진입점으로 사용한다.**
-
-- Nginx는 React 정적 Build 파일을 직접 제공하고 `/api/*` 요청을 Spring Boot Container로 전달하는 Reverse Proxy역할을 수행한다.
-- Backend와 AI 관련 Port는 외부에 직접 공개하지 않고 Docker 내부 Network에서만 접근하도록 구성한다.
-
-React는 정적 Build 결과를 Nginx Image에 포함하므로 별도의 Frontend Runtime Container를 두지 않는다.
-
-```
-Internet
-   ↓
-Nginx Container
-   ├─ /        → React Static Files
-   └─ /api/*   → Spring Boot Container
-                         ↓
-                     AI API
-```
-
-Nginx와 Spring Boot는 Runtime, 역할, 배포 및 재시작 단위가 다르므로 별도 Container와 별도 Image로 구성한다.
-
-다만 단일 EC2에 Nginx를 포함한 Application Container를 배치하므로 EC2 장애 시 Frontend와 Backend가 함께 중단되는 단일 장애 지점이 존재한다. V1에서는 짧은 서비스 중단을 허용하고 고가용성보다 낮은 비용과 운영 복잡도를 우선하므로 이 한계를 수용한다.
-
-향후 트래픽이 증가하여 Application을 여러 EC2로 확장하거나 고가용성 요구가 증가하면 **ALB + 다중 Application Instance 구조**로 외부 진입 방식을 재검토한다.
-
----
-
-### 5. DB 배치 방식 결정
-
-- 고려사항
-    - 데이터 유실
-    - 백업/복구
-    - RTO/RPO
-    - 운영난이도
-
-저장 데이터 유실 영향
-
-| 데이터 | 재생성 가능성 | 유실 시 영향 |
+| 팀원 | 작업 | 권한 |
 | --- | --- | --- |
-| 사용자 및 OAuth 연동 정보 | 사용자의 재로그인 · 재동의 필요 | 계정 연동 중단 |
-| YouTube 콘텐츠 | 일부 재동기화 가능 | API 호출과 처리 시간 발생 |
-| AI 분석 결과 | 재분석 가능 | Gemini시간 · 쿼터 소모 |
-| Place · Event 검증 결과 | 외부 API 재호출 가능 | 비용과 복구 시간 발생 |
-| 대화 Context | 완전한 재생성 어려움 | 진행 중이던 대화 유실 |
-| 저장한 추천 코스 | 재구성 어려움 | 사용자 데이터 영구 유실 |
+| 클라우드 | 같은 인프라 작업을 실행
+root 계정 공유 | `admin` |
+| AI , 풀스텍 | IAM 사용자 등록
+로그 확인 | `CloudWatchLogsReadOnlyAccess` |
+1. 보안그룹
+    
+    vpc가 디폴트이기 때문에 Public EC2와 RDS 접근 범위를 최소화한다. 
+    
+    Nginx HTTP 80/HTTPS 443 포트 사용 `0.0.0.0/0` → 모든 사용자 허용
+    
+    ### `keepgo-ec2-sg`
+    
+    ```
+    Inbound
+    
+    80    0.0.0.0/0
+    443   0.0.0.0/0
+    22    Cloud 담당자 IP만
+    ```
+    
+    8080, 8000 같은 Backend/AI Port는 외부에 안열음
+    
+    ### `keepgo-rds-sg`
+    
+    ```
+    5432
+    Source = keepgo-ec2-sg
+    
+    RDS는 Default VPC에 배치해도 Publicly accesible = no로 설정하며, keepgo-rds-sg의 5432 포트는 keepgo-ec2-sg에서만 접근할 수 있도록 설정
+    ```
+    
+    Custom Private Subnet까지 구성하지 않는 대신 외부에서 실제 접근해야 하는 Nginx만 공개하고 Backend, AI 및 Database 접근 경로를 제한한다.
+    
+    아웃바운드 전체 허용
+    
+2. Route53
+현재 단일 EC2에 단순 DNS 연결만 필요하다. 
+    
+    단일 EC2에 빠른 배포를 진행 → DNS 레코드가 적음
+    
+    Route53은
+    
+    - AWS에서 DNS를 한번에 관리
+    - Terraform 등으로 DNS 설정을 자동화해야할때
+    - 복잡한 Routing 정책이나 Health check가 필요할때
+    
+    Elastic IP로 주소를 고정하고 Route53으로 호스팅하려고 했으나 가비아로 호스팅을 진행 → DNS는 가비아가 관리하고, Route 53 기반 DNS 관리는 사용하지 않는다.
+    
+    무료도메인이 아니라 가비아로 진행하는 이유는 서비스차원에서 사용자의 쉬운 이용을 위해서 입니다.
+    
+    - 사용자가 기억하고 접속하기 쉬움
+    - Google OAuth 운영 Callback 주소를 안정적으로 유지
+    - 서비스 신뢰도 확보
+    - 서버 변경 시에도 사용자에게 동일한 주소 제공
+    - 비용이 크지않음
 
-서비스 관점에서의 배치
+!image.png
 
-```
-KeepGo는 YouTube API에서 영상을 최대 50개 단위로 조회하고
-조회한 각 페이지와 다음 Page Token을 PostgreSQL에 저장한다.
-전체 수집이 완료되면 AI Worker가 미분석 항목을 10개 단위로 선점해 처리한다.
+1. **EC2**
+    - EC2 사이징
+        
+        MAU가 140명이고 Peak RPS가 약 0.14이기에 단일 EC2로 형성한다.
+        
+        빠른 배포환경에서 운영 부담을 줄인다.
+        
+        - 서버간 통신 구성
+        - 여러 서버의 배포 동기화
+        - 서버별 장애 관리
+        - 비용
+        
+        하나의 EC2에서 실행하기에 배포 안정성을 위해 t3.large로 결정 
+        
+        **`t3.large`**
+        
+        - 2 vCPU
+        - 8 GiB RAM
+            - Spring Boot + FastAPI + Worker를 동일 EC2에서 운영
+            - 단일 ec2 장애 시 서비스 중단되기 때문에 여유있는 구성
+        - Burstable
+        - 단일 EC2
+        
+        → 배포 후 CPU와 메모리의 정확한 사용량을 측정 후 확대/축소를 결정
+        
+        DB만 별도 구성 - RDS사용/장애분리
+        
+        **T3**는 burstable instance
+        
+        KeepGo V1
+        
+        - 평상시 트래픽 작음
+        - 접속이 특정 시간에 몰릴 가능성 있음
+        - AI 연산 자체는 외부 Gemini 수행
+        - Worker는 대부분 외부 API I/O 대기
+        - 지속적으로 CPU 많이 사용하는 서비스가 아님
+        
+        한계 - 사용자 입장에서 서비스에 문제가 생겼을 때 서비스 자체가 중단되는 경험을 할 수 있다.
+        
+    - EBS 사이징
+        - EC2의 OS, Docker Image, 로그 저장에 필요. DB는 RDS를 사용하므로 대용량 용량은 필요하지 않아서 gp3 30GB . 
+        이미지 올리다보면 금방 참.배포하면서 이전 이미지 레이어가 누적될 수 있다.  운영 여유를 확보하는것이 좋음
+        - 배포 스크립트/CD 과정에서 오래된 이미지 정리 정책 설정
+2. ACM
+    
+    단일 EC2환경에서 ALB를 따로 설정하지 않았기 때문에 HTTPS로 처리한다.
+    
+    하지만 CloudFront를 사용한다면 필요
+    
+3. EIP
+    
+    고정 IP로 세팅한다. EC2를 공개하고 도메인을 연결
+    
+    - 비용이 같음. 초기 ec2사이징을 바꾸거나 옮길 가능성이 있으므로 하지 않을 이유가 딱히 없음
+4. EFS
+    
+    사용하지 않음 - 단일 EC2고 공유할 파일 시스템이 없음
+    
+5. S3
+    
+    사용자에게 받을 파일이 없으며 프론트측에서도 받을 정적파일이 프로필 사진변경밖에 없다.
+    
+6. CloudWatch
+    
+    인프라담당자말고도 소수 운영 인원이 애플리케이션·워커 로그를 확인해야한다.
+    
+7. ECR
+    
+    ECR은 AWS내에서 제한 없이 안정적인 이미지 제공이 가능하다. 태그 방식을 사용하여서 롤백 기능을 활성화한다. 추후에 ECS, EKS등의 확장성을 위해서 V1에 구축
+    
+    - 학습비용이 크지않음
+    - 애플리케이션 이미지를 Private Repository로 관리
+    - EC2 IAM Role을 사용해 별도 Docker Hub 비밀번호 없이 Image Pull
+    - AWS 계정 안에서 이미지 접근 권한 통합 관리
+    - 동일 Region의 ECR과 EC2 사이 데이터 전송 비용 없음
+    - 배포 Image의 버전과 Rollback 대상 관리
+    - EC2에 GHCR용 장기 Credential을 별도로 관리하지 않아도 된다.
 
--> 수집 중 외부 API 오류가 발생해도 처음부터 다시 가져오지 않고 마지막 Page Token부터 재개할 수 있기 때문이다.
-AI Worker는 미처리 항목 10개만 가져온다.
-```
+**태그 방식**
 
-```
-사용자 동기화 요청
-        │
-        ▼
-Backend
-├─ sync_run 생성
-└─ 사용자에게 sync_id 반환
-        │
-        ▼
-YouTube 수집 Worker
-├─ YouTube API 50개 조회
-├─ 영상 및 사용자-영상 관계 저장
-├─ nextPageToken 저장
-└─ 다음 페이지 반복
-        │
-        ▼
-수집 완료
-├─ sync_run = ANALYSIS_PENDING
-└─ 신규 영상만 analysis_job 생성
-        │
-        ▼
-AI Worker
-├─ PENDING 작업 10개 선점
-├─ PROCESSING 변경 후 트랜잭션 종료
-├─ Gemini API 호출
-└─ 결과 또는 실패 상태 저장
-        │
-        ▼
-모든 분석 완료
-└─ sync_run = COMPLETED
-```
+keepgo-backend:<commit-sha>
+keepgo-ai:<commit-sha>
 
-즉, 이 구조에서 PostgreSQL은 데이터 저장소뿐 아니라 다음 상태도 보관
+식으로 latest 쓰지말기 현재 어떤 코드가 운영 중인지 추적하고 이전 Image로 rollback할 수 있게 하기 위해서
 
-- Sync 진행 단계
-- 마지막 YouTube Page Token
-- 영상별 분석 상태
-- Worker가 선점한 작업
-- 재시도 횟수
-- 분석 버전
-- 완료 · 실패 결과
+- ECR에서는 Lifecycle Policy를 적용하여 최근 배포 이미지 일부만 유지하고, EC2에서는 배포 과정에서 사용하지 않는 Docker Image를 주기적으로 정리한다. 최근 이미지 일부는 Rollback을 위해 보존한다.
 
-→ DB가 유실되면 영상 Metadata뿐 아니라 어디까지 수집했고 무엇을 분석했는지도 함께 사라진다. 
+1. RDS
+    - 고려사항
+        - 데이터 유실
+        - 백업/복구
+        - 운영난이도
+    
+    서비스 관점에서의 배치
+    
+    ```
+    KeepGo는 YouTube API에서 영상을 최대 50개 단위로 조회하고
+    조회한 각 페이지와 다음 Page Token을 PostgreSQL에 저장한다.
+    전체 수집이 완료되면 AI Worker가 미분석 항목을 10개 단위로 선점해 처리한다.
+    
+    -> 수집 중 외부 API 오류가 발생해도 처음부터 다시 가져오지 않고 마지막 Page Token부터 재개할 수 있기 때문이다.
+    AI Worker는 미처리 항목 10개만 가져온다.
+    ```
+    
+    즉, 이 구조에서 PostgreSQL은 데이터 저장소뿐 아니라 다음 상태도 보관
+    
+    - Sync 진행 단계
+    - 마지막 YouTube Page Token
+    - 영상별 분석 상태
+    - Worker가 선점한 작업
+    - 재시도 횟수
+    - 분석 버전
+    - 완료 · 실패 결과
+    
+    → DB가 유실되면 영상 Metadata뿐 아니라 어디까지 수집했고 무엇을 분석했는지도 함께 사라진다. 
+    
+    ```
+    유실 시나리오
+    - 어디까지 YouTube 데이터를 가져왔는 지 모름
+    - 어떤 영상이 분석됐는지 모름
+    - 실패한 작업과 재시도 횟수를 모름
+    - 이미 분석한 영상을 다시 호출할 수 있음
+    - AI API 비용이 중복 발생
+    - 사용자 고유 데이터는 복구할 수 없음
+    ```
+    
+    > PostgreSQL에는 서비스 데이터뿐 아니라 Sync 진행 상태, 분석 상태, 재시도 횟수 및 중복 방지 정보가 저장된다. 
+    따라서 DB 유실은 단순 데이터 유실을 넘어 외부 API 재호출과 AI 중복 분석으로 이어질 수 있으므로, 운영 DB는 애플리케이션 EC2와 분리한 RDS PostgreSQL을 사용한다.
+    > 
+    
+    운영 관점
+    비용적인 측면과 장애 대응에서 DB 전용 EC2를 사용할 수도 있겠지만 소수 인원의 운영부담이 상승된다.
+    
+    - PostgreSQL 설치 및 버전 관리
+    - OS와 DB 보안 패치
+    - 백업 스케줄 구성
+    - 디스크 용량 감시
+    - 장애 시 복구
+    - 복구 테스트
+    - 모니터링 및 알림 구성
+    
+    개발 초기 프로젝트에 빠른 세팅을 위해서, 분석 중간에 데이터가 손실되어 재분석 하게될 시 외부 ai api사용 비용이 커짐. RDS사용 시 복구가 용이하다.
+    
+    > PostgreSQL에는 서비스 데이터뿐 아니라 Sync 진행 상태, 분석 상태, 재시도 횟수 및 중복 방지 정보가 저장된다. 
+    따라서 DB 유실은 단순 데이터 유실을 넘어 외부 API 재호출과 AI 중복 분석으로 이어질 수 있으므로, 운영 DB는 애플리케이션 EC2와 분리한 RDS PostgreSQL을 사용한다.
+    > 
+    
+    **RDS: PostgreSQL / db.t4g.small / Single-AZ / gp3 20 GiB**
+    
+    초기 MAU 약 140명 규모에서는 높은 DB 성능이 필요하지 않으나, Backend와 AI Worker가 동시에 DB를 사용, DB가 잡큐 역할을 하므로 최소 사양보다 여유 있는`db.t4g.small`을 선택한다. 
+    
+2. ElasticCache
+    
+    V1환경에서는 사용하지 않음. 캐시가 필요할 규모가 아님
+    
+3. ELB
+    
+    로드밸런서는 단일 EC2 환경에서 필요하지 않음
+    
+4. CloudFront
+    
+    사용하지 않음 → 배포할 정적파일이 적고 글로벌 CDN요구가 없음. 국내에서 활동
+    
+    - 배포할 정적 파일과 미디어가 적음
+    - S3 정적 호스팅을 사용하지 않음
+    - 트래픽 규모가 작음
+    - 단일 EC2의 Nginx로 충분히 제공 가능
+    - CDN의 구성 이점보다 운영/비용적 손실이 더 큼
+    
+    S3도 없음
+    
+5. API Gateway
+    
+    Nginx로 컨테이너 환경에 직접 리버스 프록시를 구축해 라우팅
+    
+    단일 EC2에서 Nginx가 외부 요청 진입과 Backend, AI API 라우팅을 처리할 수 있으며, 별도의 API 관리 인증 요구가 없다.
+    
+6. EKS
+    
+    컨테이너 수와 운영규모에 비해 Kubenetes는 하이오버스펙
+    
+7. AWS 인프라를 구축 후에 빠른 배포를 위해서 도커를 선택
+8. 현재 서비스는 Nginx, Frontend, Backend, AI API, Worker로 각자 다른 역할과 실행환경을 가져갑니다. 저희는 스타트업 환경에서 빠르고 편하게 배포하기 위해서 도커 이미지로 패키징을 하여 실행하기로 했습니다. 
+    
+    지금 서비스의 상황에 맞게 서로 충돌 방지와 롤백 및 재배포의 편의성을 가져가기 위해서 이미지를 나누었습니다.
+    
+    | 요소 | 이미지 | 컨테이너 |
+    | --- | --- | --- |
+    | Nginx, Frontend | keepgo-web | web Container |
+    | backend | keepgo-back | backend Container |
+    | Ai API | keepgo-api | ai-api Container |
+    | Worker | keepgo-worker | ai-worker Container |
 
-```
-유실 시나리오
-- 어디까지 YouTube 데이터를 가져왔는 지 모름
-- 어떤 영상이 분석됐는지 모름
-- 실패한 작업과 재시도 횟수를 모름
-- 이미 분석한 영상을 다시 호출할 수 있음
-- AI API 비용이 중복 발생
-- 사용자 고유 데이터는 복구할 수 없음
-```
+**Docker Network — 단일 Network 사용**
 
-- 영상 저장은 성공했지만 Worker가 중단된 경우
-    - DB에 PageToken이 남아 있으므로 다음 페이지부터 재개할 수 있다.
-- 영상 저장 중 DB 오류가 발생한 경우
-    - 트랜잭션 전체를 롤백하므로 Page Token도 넘어가지 않는다. 즉, 동일한 페이지를 다시 호출해 저장하면 된다.
+단일 EC2의 Docker Compose 기본 Network를 사용하여 Nginx, Backend, AI API, Worker가 Service Name 기반으로 내부 통신한다. 현재 Container 수가 적고 별도의 Network 격리가 필요한 요구사항이 없어 Network를 추가로 분리하지 않는다
 
-> PostgreSQL에는 서비스 데이터뿐 아니라 Sync 진행 상태, 분석 상태, 재시도 횟수 및 중복 방지 정보가 저장된다. 
-따라서 DB 유실은 단순 데이터 유실을 넘어 외부 API 재호출과 AI 중복 분석으로 이어질 수 있으므로, 운영 DB는 애플리케이션 EC2와 분리한 RDS PostgreSQL을 사용한다.
-> 
+**Container 간 통신**
 
-운영 관점
-비용적인 측면과 장애 대응에서 DB 전용 EC2를 사용할 수도 있겠지만 소수 인원의 운영부담이 상승된다.
+- Nginx → Backend: `http://backend:8080`
+- Backend → AI API: `http://ai-api:8000`
+- Backend / AI Worker → RDS: RDS Endpoint의 `5432` 포트 사용
 
-- PostgreSQL 설치 및 버전 관리
-- OS와 DB 보안 패치
-- 백업 스케줄 구성
-- 디스크 용량 감시
-- 장애 시 복구
-- 복구 테스트
-- 모니터링 및 알림 구성
+외부 진입 — Nginx 단일 진입점
 
-V1에서는 Single-AZ로 시작하지만 향후 요구 RTO가 짧아지거나 서비스 중요도가 높아지면 Multi-AZ 전환을 검토한다.
+**Secret 관리**
 
-KeepGo의 DB는 사용자 데이터뿐만 아니라 YouTube 동기화 진행 상태, AI 분석 결과 및 재시도 정보를 저장하며 서비스 흐름 전반에 관여한다. DB가 유실되면 사용자 데이터 손실뿐만 아니라 외부 API 재호출과 AI 재분석으로 추가적인 시간과 비용이 발생할 수 있다. 또한 소수 인원이 PostgreSQL의 백업, 복구, 패치 및 모니터링을 직접 관리하는 운영 부담을 줄이기 위해 운영 DB는 RDS for PostgreSQL로 구성한다.
+db 패스워드, 구글 시크릿, 제미나이 키, 지도 API키, JWT 정도
+
+EC2 IAM Role을 ECR에 사용할 예정이라  SSM 사용.Secret 관리도 AWS에 통합한다.
+
+V1에서는 자동 Rotation 요구가 없음, 멀티리전 없음, 시크릿 갯수 적음, 하지만 
+AWS 문서도 DB Credential, API Key, Token 같은 시크릿에 Secrets Manager 사용을 권장
+
+비용차이는 월 3달러 정도
+
+- 유출 시 외부 API 비용 발생이나 서비스 장애로 이어질 수 있는 중요 Secret을 관리한다. Parameter Store보다 비용은 발생하지만 Secret 수가 적어 비용 영향이 작고, Secret 관리에 특화된 기능과 향후 Rotation 확장성을 고려하여 Secrets Manager를 사용한다
