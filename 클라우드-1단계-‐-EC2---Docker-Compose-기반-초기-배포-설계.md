@@ -534,10 +534,7 @@ root 계정 공유 | `admin` |
 
 **태그 방식**
 
-keepgo-backend:<commit-sha>
-keepgo-ai:<commit-sha>
-
-식으로 latest 쓰지말기 현재 어떤 코드가 운영 중인지 추적하고 이전 Image로 rollback할 수 있게 하기 위해서
+latest 쓰지말고 깃허브 커밋 sha를 사용한다. 현재 어떤 코드가 운영 중인지 추적하고 이전 Image로 rollback할 수 있게 하기 위해서
 
 - ECR에서는 Lifecycle Policy를 적용하여 최근 배포 이미지 일부만 유지하고, EC2에서는 배포 과정에서 사용하지 않는 Docker Image를 주기적으로 정리한다. 최근 이미지 일부는 Rollback을 위해 보존한다.
 
