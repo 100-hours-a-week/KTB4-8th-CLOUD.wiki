@@ -615,3 +615,282 @@ AWS 문서도 DB Credential, API Key, Token 같은 시크릿에 Secrets Manager 
 비용차이는 월 3달러 정도
 
 유출 시 외부 API 비용 발생이나 서비스 장애로 이어질 수 있는 중요 Secret을 관리한다. Parameter Store보다 비용은 발생하지만 Secret 수가 적어 비용 영향이 작고, Secret 관리에 특화된 기능과 향후 Rotation 확장성을 고려하여 Secrets Manager를 사용한다.
+
+### Docker compose 작성
+
+```yaml
+도커 이미지를 정했고, 배포에 필요한 규칙들까지 정했습니다. 
+저희 서비스에서 도커 컴포즈는 필수 기술은 아닙니다. 
+- 하지만, 각각 4개의 컨테이너를 실행해도 서비스는 동작하지만 
+KeepGo를 Compose 파일 하나로 실행 조건을 고정하려고 합니다.
+```
+
+### 서비스의 현재 상황
+
+```yaml
+EC2 1대
+- Nginx + React
+- Spring Boot Backend
+- AI FastAPI
+- AI Worker
+
+외부
+- RDS PostgreSQL
+```
+
+2명의 인프라 담당자가 있기 때문에 같은 방식으로 배포를 하고 싶고, 배포에 있어서 다른 조건들을 가지고 있는 컨테이너들을 한번에 실행하고 싶습니다.
+
+#### compose.yaml
+
+```yaml
+- 한 대의 EC2에서 4개의 컨테이너를 실행이 가능하며 외부에서만 Nginx가 공개가능합니다.
+그에 따라 Backend와 AI 서비스는 내부 Docker 내부에서만 통신이 가능합니다.
+- GitSHA 이미지 태그를 필수 환경변수로 받아 잘못된 버전 배포를 줄입니다.
+```
+
+```yaml
+
+name: keepgo-v1
+
+services:
+  nginx:
+    platform: linux/amd63
+
+    image: "${AWS_ACCOUNT_ID:?export AWS_ACCOUNT_ID first}.dkr.ecr.ap-northeast-2.amazonaws.com/keepgo-nginx:${NGINX_IMAGE_TAG:?export NGINX_IMAGE_TAG first}"
+
+    init: true
+
+    restart: unless-stopped
+
+    security_opt:
+      - no-new-privileges:true
+
+    ports:
+      - "80:80"
+      - "443:443"
+
+    networks:
+      - web
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    volumes:
+      - "/opt/keepgo/tls:/etc/nginx/tls:ro"
+
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: "ap-northeast-2"
+        awslogs-create-group: "false"
+        awslogs-group: "/keepgo/v1/nginx"
+        awslogs-stream: "nginx-${NGINX_IMAGE_TAG:?export NGINX_IMAGE_TAG first}"
+
+  backend:
+    platform: linux/amd64
+
+    image: "${AWS_ACCOUNT_ID:?export AWS_ACCOUNT_ID first}.dkr.ecr.ap-northeast-2.amazonaws.com/keepgo-backend:${BACKEND_IMAGE_TAG:?export BACKEND_IMAGE_TAG first}"
+
+    init: true
+
+    restart: unless-stopped
+
+    security_opt:
+      - no-new-privileges:true
+
+    expose:
+      - "8080"
+
+    networks:
+      - web
+      - service
+
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      AWS_REGION: "ap-northeast-2"
+      AWS_DEFAULT_REGION: "ap-northeast-2"
+      DB_SECRET_ID: "keepgo/prod/database"
+      GOOGLE_OAUTH_SECRET_ID: "keepgo/prod/google-oauth"
+      MAPS_SECRET_ID: "keepgo/prod/maps"
+      JWT_SECRET_ID: "keepgo/prod/jwt"
+      AI_API_BASE_URL: "http://ai-api:8000"
+
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: "ap-northeast-2"
+        awslogs-create-group: "false"
+        awslogs-group: "/keepgo/v1/backend"
+        awslogs-stream: "backend-${BACKEND_IMAGE_TAG:?export BACKEND_IMAGE_TAG first}"
+
+  ai-api:
+    platform: linux/amd64
+
+    image: "${AWS_ACCOUNT_ID:?export AWS_ACCOUNT_ID first}.dkr.ecr.ap-northeast-2.amazonaws.com/keepgo-ai:${AI_IMAGE_TAG:?export AI_IMAGE_TAG first}"
+
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+    init: true
+
+    restart: unless-stopped
+
+    security_opt:
+      - no-new-privileges:true
+
+    expose:
+      - "8000"
+
+    networks:
+      - service
+
+    environment:
+      AWS_REGION: "ap-northeast-2"
+      AWS_DEFAULT_REGION: "ap-northeast-2"
+      DB_SECRET_ID: "keepgo/prod/database"
+      GEMINI_SECRET_ID: "keepgo/prod/gemini"
+      MAPS_SECRET_ID: "keepgo/prod/maps"
+
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: "ap-northeast-2"
+        awslogs-create-group: "false"
+        awslogs-group: "/keepgo/v1/ai-api"
+        awslogs-stream: "ai-api-${AI_IMAGE_TAG:?export AI_IMAGE_TAG first}"
+
+  ai-worker:
+    platform: linux/amd64
+
+    image: "${AWS_ACCOUNT_ID:?export AWS_ACCOUNT_ID first}.dkr.ecr.ap-northeast-2.amazonaws.com/keepgo-ai:${AI_IMAGE_TAG:?export AI_IMAGE_TAG first}"
+
+    command: python -m app.worker
+
+    init: true
+
+    restart: unless-stopped
+
+    security_opt:
+      - no-new-privileges:true
+
+    networks:
+      - service
+
+    environment:
+      AWS_REGION: "ap-northeast-2"
+      AWS_DEFAULT_REGION: "ap-northeast-2"
+      DB_SECRET_ID: "keepgo/prod/database"
+      GEMINI_SECRET_ID: "keepgo/prod/gemini"
+      MAPS_SECRET_ID: "keepgo/prod/maps"
+      WORKER_BATCH_SIZE: "10"
+      WORKER_CONCURRENCY: "1"
+
+    stop_grace_period: 60s
+
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: "ap-northeast-2"
+        awslogs-create-group: "false"
+        awslogs-group: "/keepgo/v1/ai-worker"
+        awslogs-stream: "ai-worker-${AI_IMAGE_TAG:?export AI_IMAGE_TAG first}"
+
+networks:
+  web:
+    name: keepgo-web
+    driver: bridge
+
+  service:
+    name: keepgo-service
+    driver: bridge
+```
+
+### 장점 및 한계점
+
+```smalltalk
+저희 KeepGo V1은 EC2 1대와 RDS로 분리한 구조입니다.
+또한, Docker Compose로 애플리케이션을 운영하고 있습니다.
+```
+
+- 장점
+1. 구조가 단순하다는 장점
+    - 스타트업 환경에서 다른 팀원들도 쉽게 이해할 수 있고 배포, 장애 확인, 비용 부분에서 추적이 쉽다고 생각합니다.
+2. 초기 비용이 낮음
+    - ALB, EKS, 다중 EC2 등을 최대한 고려하지 않아 고정적으로 나가는 지출이 적어 비용적인 측면에서 이점이 있다고 생각합니다.
+3. RDS를 미리 사용하여서 얻는 편의성
+    - V1부터 적용함으로써 얻는 편의성을 챙기고 V2, V3를 대비하여서 팀 프로젝트의 규모와 환경의 변화에서 확장성을 미리 챙겼다는 이점이 있습니다.
+4. 컨테이너별 실행 단위 분리
+    - 각 구성 컨테이너를 각각 시작 · 중지 · 재배포할 수 있습니다.
+5. Secret을 이미지에서 분리
+    - DB 비밀번호와 API Key등을 이미지와 Compose파일에 조회할 수 있게 하지 않고 Secret Manager에서 조회하기 때문에 최소한의 보안을 챙겼습니다.
+- 한계
+
+```smalltalk
+구조적인 요소 및 확장성과 서비스의 규모가 커졌을 때의 한계로 정의하였습니다. 
+```
+
+1. 가장 중요한 한계는 단일 EC2라고 생각합니다.
+    - EC2 장애나 재부팅이 발생하면 전체로 퍼지는 구조라서 만일 장애가 발생한다면 모두 중단이 됩니다. 물론 저희 서비스에서 잠깐의 중단은 수용하기로 하였지만 기본적인 서비스 측면에서 큰 취약점이라고 생각합니다.
+    - 이것은 배포 후에 모니터링을 해봐야 알 수 있는 가정이지만 저희 서비스가 규모가 커졌을때, 단일 EC2에 AI Worker가 생각보다 자원할당을 많이 하여서 서비스 간 자원 경합을 생각해봐야할 것 같습니다.
+2. 자동 수평 확장 불가
+    - 저희 서비스가 배포 후에 규모가 커졌을 때, 혹은 어떠한 이벤트로 사용자가 많아 트래픽이 몰렸을 때 컨테이너와 EC2가 수평확장이 불가능 한 것도 한계라고 생각됩니다.
+3. Single-AZ RDS 
+    - 비용과 편리성 사이의 저울질 결과가 Single-AZ입니다. 저희 서비스에서 발생 가능성이 있는 풀스텍 팀원들의 실수가 발생하였을 때 DB를 사용하는 모든 기능이 중단될 가능성이 있습니다.
+4. Default VPC와 Public EC2
+    - 인터넷에 직접 노출된 EC2로 운영합니다. 이것은 명확하게 네트워크 격리와 추후 저희 서비스의 확장성에 있어서 한계라고 생각됩니다.
+
+## 아키텍처
+
+- 오늘 시간이 적게 주어져 아키텍처는 간단하게 그려 구성만 확인하고 2단계 방향성을 피드백받기 위해 그 다음 내용 부터 작성하였습니다. 차후 수정하겠습니다.
+- 컨테이너 경계, 보안그룹 추가하면 될까요?
+
+```
+                          User
+                            │
+                         HTTPS
+                            │
+                      Gabia DNS
+                            │
+                           EIP
+                            │
+                 ┌──── Internet Gateway ────┐
+                 │                          │
+┌──────────────────── AWS Cloud ──────────────────────┐
+│ Region: ap-northeast-2                              │
+│                                                     │
+│  ┌──────────────── Default VPC ──────────────────┐  │
+│  │                                               │  │
+│  │       ┌──────────── EC2 ──────────────┐       │  │
+│  │       │                               │       │  │
+│  │       │       Docker Compose          │       │  │
+│  │       │                               │       │  │
+│  │       │ Nginx + React                 │       │  │
+│  │       │       │                       │       │  │
+│  │       │       ▼                       │       │  │
+│  │       │ Spring Boot Backend           │       │  │
+│  │       │       │                       │       │  │
+│  │       │       ▼                       │       │  │
+│  │       │ AI FastAPI                    │       │  │
+│  │       │                               │       │  │
+│  │       │ AI Worker                     │       │  │
+│  │       └──────┬───────────┬────────────┘       │  │
+│  │              │           │                    │  │
+│  │              └─────┬─────┘                    │  │
+│  │                    │ 5432                     │  │
+│  │                    ▼                          │  │
+│  │        ┌─────────────────────────┐            │  │
+│  │        │ Amazon RDS PostgreSQL   │            │  │
+│  │        │ Service Data            │            │  │
+│  │        │                         │            │  │
+│  │        └─────────────────────────┘            │  │
+│  │                                               │  │
+│  └───────────────────────────────────────────────┘  │
+│                                                     │
+│ ECR              Secrets Manager       CloudWatch   │
+└─────────────────────────────────────────────────────┘
+
+           │                           │
+           ▼                           ▼
+
+      Google / YouTube          Gemini / Map APIs
+```
