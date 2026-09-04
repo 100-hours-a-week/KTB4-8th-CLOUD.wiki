@@ -499,14 +499,6 @@ keepgo-ai:<commit-sha>
 
 - ECR에서는 Lifecycle Policy를 적용하여 최근 배포 이미지 일부만 유지하고, EC2에서는 배포 과정에서 사용하지 않는 Docker Image를 주기적으로 정리한다. 최근 이미지 일부는 Rollback을 위해 보존한다.
 
-#### ElasticCache
-
-V1환경에서는 사용하지 않음. 캐시가 필요할 규모가 아님
-
-#### ELB
-
-로드밸런서는 단일 EC2 환경에서 필요하지 않음
-
 #### CloudFront
 
 사용하지 않음 → 배포할 정적파일이 적고 글로벌 CDN요구가 없음. 국내에서 활동
