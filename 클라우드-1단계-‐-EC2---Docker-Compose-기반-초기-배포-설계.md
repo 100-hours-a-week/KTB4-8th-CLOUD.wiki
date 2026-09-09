@@ -641,36 +641,26 @@ EC2 1대
 ```
 
 ```yaml
-
 name: keepgo-v1
 
 services:
   nginx:
     platform: linux/amd63
-
     image: "${AWS_ACCOUNT_ID:?export AWS_ACCOUNT_ID first}.dkr.ecr.ap-northeast-2.amazonaws.com/keepgo-nginx:${NGINX_IMAGE_TAG:?export NGINX_IMAGE_TAG first}"
-
     init: true
-
     restart: unless-stopped
-
     security_opt:
       - no-new-privileges:true
-
     ports:
       - "80:80"
       - "443:443"
-
     networks:
       - web
-
     depends_on:
       backend:
         condition: service_healthy
-
     volumes:
       - "/opt/keepgo/tls:/etc/nginx/tls:ro"
-
     logging:
       driver: awslogs
       options:
@@ -681,23 +671,16 @@ services:
 
   backend:
     platform: linux/amd64
-
     image: "${AWS_ACCOUNT_ID:?export AWS_ACCOUNT_ID first}.dkr.ecr.ap-northeast-2.amazonaws.com/keepgo-backend:${BACKEND_IMAGE_TAG:?export BACKEND_IMAGE_TAG first}"
-
     init: true
-
     restart: unless-stopped
-
     security_opt:
       - no-new-privileges:true
-
     expose:
       - "8080"
-
     networks:
       - web
       - service
-
     environment:
       SPRING_PROFILES_ACTIVE: prod
       AWS_REGION: "ap-northeast-2"
@@ -707,7 +690,6 @@ services:
       MAPS_SECRET_ID: "keepgo/prod/maps"
       JWT_SECRET_ID: "keepgo/prod/jwt"
       AI_API_BASE_URL: "http://ai-api:8000"
-
     logging:
       driver: awslogs
       options:
@@ -718,31 +700,22 @@ services:
 
   ai-api:
     platform: linux/amd64
-
     image: "${AWS_ACCOUNT_ID:?export AWS_ACCOUNT_ID first}.dkr.ecr.ap-northeast-2.amazonaws.com/keepgo-ai:${AI_IMAGE_TAG:?export AI_IMAGE_TAG first}"
-
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
-
     init: true
-
     restart: unless-stopped
-
     security_opt:
       - no-new-privileges:true
-
     expose:
       - "8000"
-
     networks:
       - service
-
     environment:
       AWS_REGION: "ap-northeast-2"
       AWS_DEFAULT_REGION: "ap-northeast-2"
       DB_SECRET_ID: "keepgo/prod/database"
       GEMINI_SECRET_ID: "keepgo/prod/gemini"
       MAPS_SECRET_ID: "keepgo/prod/maps"
-
     logging:
       driver: awslogs
       options:
@@ -753,21 +726,14 @@ services:
 
   ai-worker:
     platform: linux/amd64
-
-    image: "${AWS_ACCOUNT_ID:?export AWS_ACCOUNT_ID first}.dkr.ecr.ap-northeast-2.amazonaws.com/keepgo-ai:${AI_IMAGE_TAG:?export AI_IMAGE_TAG first}"
-
+    image: "${AWS_ACCOUNT_ID:?export AWS_ACCOUNT_ID first}.dkr.ecr.ap-northeast-2.amazonaws.com/keepgo-worker:${WORKER_IMAGE_TAG:?export WORKER_IMAGE_TAG first}"
     command: python -m app.worker
-
     init: true
-
     restart: unless-stopped
-
     security_opt:
       - no-new-privileges:true
-
     networks:
       - service
-
     environment:
       AWS_REGION: "ap-northeast-2"
       AWS_DEFAULT_REGION: "ap-northeast-2"
@@ -776,22 +742,19 @@ services:
       MAPS_SECRET_ID: "keepgo/prod/maps"
       WORKER_BATCH_SIZE: "10"
       WORKER_CONCURRENCY: "1"
-
     stop_grace_period: 60s
-
     logging:
       driver: awslogs
       options:
         awslogs-region: "ap-northeast-2"
         awslogs-create-group: "false"
         awslogs-group: "/keepgo/v1/ai-worker"
-        awslogs-stream: "ai-worker-${AI_IMAGE_TAG:?export AI_IMAGE_TAG first}"
+        awslogs-stream: "ai-worker-${WORKER_IMAGE_TAG:?export WORKER_IMAGE_TAG first}"
 
 networks:
   web:
     name: keepgo-web
     driver: bridge
-
   service:
     name: keepgo-service
     driver: bridge
