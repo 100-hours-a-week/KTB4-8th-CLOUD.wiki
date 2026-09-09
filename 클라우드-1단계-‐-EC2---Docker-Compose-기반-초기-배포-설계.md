@@ -826,10 +826,89 @@ networks:
     - 이것은 배포 후에 모니터링을 해봐야 알 수 있는 가정이지만 저희 서비스가 규모가 커졌을때, 단일 EC2에 AI Worker가 생각보다 자원할당을 많이 하여서 서비스 간 자원 경합을 생각해봐야할 것 같습니다.
 2. 자동 수평 확장 불가
     - 저희 서비스가 배포 후에 규모가 커졌을 때, 혹은 어떠한 이벤트로 사용자가 많아 트래픽이 몰렸을 때 컨테이너와 EC2가 수평확장이 불가능 한 것도 한계라고 생각됩니다.
-3. Single-AZ RDS 
-    - 비용과 편리성 사이의 저울질 결과가 Single-AZ입니다. 저희 서비스에서 발생 가능성이 있는 풀스텍 팀원들의 실수가 발생하였을 때 DB를 사용하는 모든 기능이 중단될 가능성이 있습니다.
-4. Default VPC와 Public EC2
-    - 인터넷에 직접 노출된 EC2로 운영합니다. 이것은 명확하게 네트워크 격리와 추후 저희 서비스의 확장성에 있어서 한계라고 생각됩니다.
+
+#### 1. 단일 EC2
+
+**발생 가능한 상황**
+
+- 신규 사용자 여러 명이 비슷한 시간대에 로그인하면 각각 YouTube 최초 Sync가 발생한다.
+- 최초 Sync에서는 기존 좋아요 Shorts가 다수 발견될 수 있어 한 번의 사용자 요청이 여러 AI 분석 작업으로 증가한다.
+- Worker가 이러한 작업을 병렬 처리하면서 CPU, Memory 사용량이 예상보다 증가할 수 있다.
+
+**현재 구조에서 발생하는 문제**
+
+- Nginx, Backend, AI API, Worker가 하나의 EC2 자원을 공유하므로 Worker의 자원 사용 증가가 추천이나 일반 API 처리에도 영향을 줄 수 있다.
+- EC2 자체에 장애나 재부팅이 발생하면 네 구성요소가 모두 함께 중단된다.
+
+**현재 판단**
+
+- V1은 초기 사용자 규모가 작고 짧은 서비스 중단을 허용하므로 다중 EC2를 구성하지 않는다.
+- Worker Concurrency를 제한하고 CPU, Memory를 모니터링한다.
+- Worker로 인한 자원 경합이 지속적으로 확인되면 Worker를 별도 EC2로 분리한다.
+
+---
+
+#### 2. 자동 수평 확장 및 다중 서버 운영 기능 부재
+
+**발생 가능한 상황**
+
+- 서비스 공개 이후 예상보다 사용자가 빠르게 증가한다.
+- 특히 저녁 시간대에 여러 사용자의 로그인·Sync와 추천 요청이 동시에 집중된다.
+- Worker 작업 대기량이 단일 EC2에서 처리 가능한 수준보다 빠르게 증가한다.
+
+**현재 구조에서 발생하는 문제**
+
+- 현재는 ALB와 Auto Scaling을 사용하지 않으므로 부하가 증가해도 EC2나 Worker가 자동으로 추가되지 않는다.
+- EC2를 직접 추가할 수는 있지만 서버가 여러 대가 되면 요청 분산, Container 배치, 장애 복구 등을 직접 관리해야 한다.
+- Docker Compose는 단일 Host 운영에는 단순하지만 여러 EC2의 Container를 통합 관리하는 용도로는 한계가 있다.
+
+**현재 판단**
+
+- V1에서는 단일 EC2 Capacity 안에서 운영하는 것을 목표로 한다.
+- 실제 부하가 단일 EC2의 처리량을 지속적으로 초과하면 ALB, Auto Scaling 또는 ECS/EKS 등의 도입을 검토한다.
+
+---
+
+#### 3. PostgreSQL의 서비스 DB · Job Queue 역할 공유
+
+**발생 가능한 상황**
+
+- 신규 사용자 증가로 YouTube Sync에서 생성되는 AI 분석 Job 수가 증가한다.
+- 분석 속도를 높이기 위해 AI Worker를 여러 개로 Scale-out한다.
+- 각 Worker가 PostgreSQL에서 처리할 Job을 반복적으로 조회하고 상태를 `PENDING → 처리 중 → COMPLETE/FAIL`로 변경한다.
+
+**현재 구조에서 발생하는 문제**
+
+- 사용자·추천 데이터를 처리하는 일반 서비스 쿼리와 Worker의 Job 조회·상태 갱신 쿼리가 동일한 PostgreSQL을 사용한다.
+- Worker 수가 증가하면 DB Connection과 Job Polling 쿼리가 함께 증가하여 추천 후보 조회 등 실제 사용자 요청에 영향을 줄 수 있다.
+- Worker 간 Job Claim, 재시도, 실패 작업 관리도 애플리케이션에서 직접 구현해야 하므로 Worker 수가 많아질수록 관리 복잡도가 증가한다.
+
+**현재 판단**
+
+- V1 작업량에서는 별도 Queue를 추가하는 것보다 PostgreSQL을 함께 사용하는 것이 단순하다.
+- 실제 DB 부하가 증가하면 우선 Query, Index 및 Connection Pool 최적화와 RDS Scale-up을 검토하고, Worker Job 부하가 원인이라면 SQS 등으로 Queue 역할을 분리한다.
+- 이후 읽기 부하가 충분히 증가하는 경우 Read Replica 등 데이터베이스 확장 구조를 별도로 검토한다.
+
+---
+
+#### 4. Default VPC와 Public EC2
+
+**발생 가능한 상황**
+
+- V1에서는 EC2 한 대이므로 Nginx가 실행되는 Public EC2 하나를 외부 진입점으로 사용할 수 있다.
+- 이후 Backend나 Worker를 별도 EC2로 분리하거나 Backend EC2를 여러 대로 확장하게 될 수 있다.
+
+**현재 구조에서 발생하는 문제**
+
+- Application EC2가 직접 Public 영역에 있기 때문에 외부 진입 계층과 Application 계층의 네트워크 경계가 분리되어 있지 않다.
+- EC2가 여러 대로 증가하면 각 Application EC2를 직접 Public으로 운영하기보다 ALB만 Public 영역에 두고 Application을 Private Subnet에 배치하는 구조가 적절해질 수 있다.
+- 이 경우 현재 Default VPC 기반 구조에서 Public/Private Subnet, Route, Load Balancer 등을 포함한 네트워크 구조 변경이 필요하다.
+
+**현재 판단**
+
+- V1에서는 외부에 Nginx의 80/443만 공개하고 Backend,AI API Port는 공개하지 않는다.
+- RDS 역시 EC2 Security Group에서만 접근하도록 제한하여 현재 규모에서 필요한 접근 범위를 최소화한다.
+- Application EC2 분리, 다중화가 필요한 시점에 VPC 구조도 함께 재검토한다.
 
 ## 아키텍처
 <img width="1448" height="1086" alt="image" src="https://github.com/user-attachments/assets/3efa79ad-f8b8-4d2c-b2e2-5ebb11ff4c1a" />
