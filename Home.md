@@ -1,5 +1,7 @@
 Welcome to the KTB4-8th-CLOUD wiki!
 
+참여자 : rowan, dice
+
 ## 문서 목록
 - [[시작 환경 정의]]
 - [[초기 서비스 규모 정의]]
