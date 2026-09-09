@@ -1,5 +1,6 @@
 Welcome to the KTB4-8th-CLOUD wiki!
 
+8조
 참여자 : rowan, dice
 
 ## 문서 목록
