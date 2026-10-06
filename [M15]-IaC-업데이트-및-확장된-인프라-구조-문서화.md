@@ -11,8 +11,7 @@
 
 | 구분 | V1(Terraform-v1) | V2(Terraform-v2) |
 | --- | --- | --- |
-| 네트워크 | 기본 Default VPC | 신규 VPC 10.20.0.0/16
-2AZ x Public/App/Data 6개 서브넷 |
+| 네트워크 | 기본 Default VPC | 신규 VPC 10.20.0.0/16 2AZ x Public/App/Data 6개 서브넷 |
 | 진입점 | Public EC2 (Nginx, 80/443) | Public ALB(API) + CloudFront/S3(정적웹) |
 | 컴퓨팅 | EC2 1대 + Docker Compose | ECS on EC2 + ASG |
 | 큐 | DB가 Job Queue 겸용 | SQS Standard 3개 + DLQ |
