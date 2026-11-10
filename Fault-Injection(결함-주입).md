@@ -488,3 +488,220 @@ PD-2B
 | 개선 방향 | 같은 AZ 배치 우선, AZ별 NAT, 비용과 가용성 사이 선택 근거 기록 |
 
 #### **PD-8. 네트워크는 균일하다 → "실행 환경이 다르면 복구도 다르다"**
+
+
+항목 | 내용
+-- | --
+예상 | "어느 서비스든 죽으면 같은 속도로 복구된다"
+KeepGo 근거 | ALB가 정상으로 판정하기까지 FE는 2회(60초), Backend는 5회(150초) 성공이 필요합니다. 실행 환경도 FE는 Fargate, Backend는 EC2로 다릅니다.
+대상 | ① aws:ecs:task service=keepgo-v2-dev-frontend(Fargate) ② aws:ecs:task service=keepgo-v2-dev-backend(EC2), 각 COUNT(1)
+액션 | ① aws:ecs:stop-task → aws:fis:wait 5분 → ② aws:ecs:stop-task
+중지 조건 | 일회성 장애라 효과 없음. COUNT(1)과 dev 한정으로 통제
+가설 | 두 서비스의 복구 시간이 비슷하다
+관찰 | 서비스별 중단 시간. pullStartedAt, pullStoppedAt으로 이미지 받기·ENI 연결·앱 기동 단계를 나눠서 비교
+예상 결과 | Backend의 복구가 FE보다 늦음. 헬스체크 판정 횟수만으로 최소 90초 차이
+개선 방향 | 이미지 크기 줄이기, 실행 환경별 최소 Task 수와 헬스체크 기준 조정
+
+
+## 1. 시나리오 라이브러리
+
+EC2 시나리오
+
+| 시나리오 | 하는 일 |
+| --- | --- |
+| `EC2 stress: instance failure` | 인스턴스를 중지했다가 시간이 지나면 다시 시작 |
+| `EC2 stress: CPU` | CPU 사용률을 단계적으로 올림 |
+| `EC2 stress: Memory` | 메모리 사용률을 단계적으로 올림 |
+| `EC2 stress: Disk` | 디스크 사용률을 단계적으로 올림 |
+| `EC2 stress: Network Latency` | 네트워크 지연을 단계적으로 늘림 |
+
+EKS 시나리오(단, 쿠버네티스 앱 라벨이 붙은 Pod 대상)
+
+| 시나리오 | 하는 일 |
+| --- | --- |
+| EKS stress: Pod Delete | Pod 삭제. 재생성은 쿠버네티스 설정을 따름 |
+| EKS stress: CPU / Memory / Disk / Network latency | Pod에 각각의 부하나 지연을 주입 |
+
+AZ·리전 단위 시나리오(여러 리소스 종류를 한꺼번에 할때)
+
+| 시나리오 | 하는 일 |
+| --- | --- |
+| **AZ Availability: Power Interruption** | AZ 하나의 전원이 완전히 나간 상황 재현. 그 AZ의 인스턴스 중지, 서브넷 차단, DB 장애 조치, 캐시 노드 중단, 디스크 I/O 정지, 그 AZ에 새 인스턴스를 못 띄우게 하기 등을 묶어서 실행 |
+| AZ: Application Slowdown | AZ 하나 안의 리소스 사이 통신에 지연 추가 |
+| Cross-AZ: Traffic Slowdown | AZ 사이 트래픽에 패킷 손실 주입 |
+| Cross-Region: Connectivity | 다른 리전으로 가는 트래픽 차단 + 리전 간 데이터 복제 일시 중지 |
+
+ECS 시나리오(같은 AZ의 태그 붙은 볼륨)
+
+| 시나리오 | 하는 일 |
+| --- | --- |
+| EBS: Sustained Latency | 일정한 I/O 지연(기본 500ms)을 계속 |
+| EBS: Increasing Latency | 지연을 점점 늘림 (50ms → 15초) |
+| EBS: Intermittent Latency | 짧고 큰 지연을 간헐적으로 |
+| EBS: Decreasing Latency | 큰 지연에서 점점 줄임 (회복 과정 재현) |
+
+## 2. 대상(Target)
+
+지원하는 리소스 종류
+
+| 분류 | 리소스 종류 |
+| --- | --- |
+| 컴퓨팅 | `aws:ec2:instance`, `aws:ec2:spot-instance`, `aws:ec2:autoscaling-group`, `aws:lambda:function` |
+| 컨테이너 | `aws:ecs:cluster`, `aws:ecs:task`, `aws:eks:cluster`, `aws:eks:nodegroup`, `aws:eks:pod` |
+| 스토리지 | `aws:ec2:ebs-volume`, `aws:s3:bucket` |
+| 데이터베이스·캐시 | `aws:rds:db`, `aws:rds:cluster`(Aurora), `aws:dynamodb:global-table`, `aws:dsql:cluster`, `aws:elasticache:replicationgroup`, `aws:memorydb:multi-region-cluster` |
+| 네트워크 | `aws:ec2:subnet`, `aws:ec2:vpc-endpoint`, `aws:ec2:transit-gateway`, `aws:directconnect:virtual-interface` |
+| 스트리밍 | `aws:kinesis:stream` |
+| 권한 | `aws:iam:role` (그 역할이 부르는 AWS API에 에러를 주입할 때) |
+| 복구 | `aws:arc:zonal-shift-managed-resource` (ARC 존 이동에 등록된 리소스) |
+
+대상을 고르는 방법
+
+| 방법 | 예 | 규칙 |
+| --- | --- | --- |
+| 리소스 ARN | 특정 인스턴스 하나 | ARN과 태그는 같이 못 써요 |
+| 태그 | `Pool=backend` | 태그를 여러 개 쓰면 모두 맞아야 해요(AND) |
+| 필터 | `Placement.AvailabilityZone = ap-northeast-2a` | Describe API 결과의 속성 경로로 걸러요. 필터끼리는 AND, 한 필터 안의 값끼리는 OR |
+| 파라미터 | ECS Task는 `cluster`·`service`, 서브넷은 `availabilityZoneIdentifier`·`vpc`, EKS Pod는 클러스터·네임스페이스·라벨 | 리소스 종류마다 정해져 있어요 |
+
+고르는 방식 : `ALL`(전부), `COUNT(n)`(무작위 n개), `PERCENT(n)`(무작위 n%, 내림).
+
+- 대상은 실험 시작 시점에 한 번 정해지고 끝까지 유지됩니다.
+- 대상을 하나도 못 찾으면 바로 실험이 실패합니다.
+
+## 3. 액션 전체 목록
+
+공통(FIS 자체)
+
+| 액션 | 대상 | 하는 일 |
+| --- | --- | --- |
+| `aws:fis:inject-api-internal-error` | IAM Role | 그 역할이 부르는 AWS API에 내부 오류(500)를 돌려줌 |
+| `aws:fis:inject-api-throttle-error` | IAM Role | 같은 방식으로 호출 제한(Throttling) 에러 |
+| `aws:fis:inject-api-unavailable-error` | IAM Role | 같은 방식으로 서비스 이용 불가(503) 에러 |
+| `aws:fis:wait` | 없음 | 정해진 시간만큼 대기. 액션 사이에 간격을 둘 때 |
+| `aws:cloudwatch:assert-alarm-state` | 없음 | 알람이 기대한 상태인지 확인. 실험 전에 "지금 정상인가"를 검사할 때 |
+| `aws:arc:start-zonal-autoshift` | ARC 등록 리소스 | **복구 액션.** 문제 있는 AZ에서 트래픽을 자동으로 빼냄 |
+
+Throttling(스로틀링) : 시스템에 들어오는 요청이나 작업의 처리 속도를 제한하는 기술
+
+→ 요청이 너무 많이 들어와도 시스템이 감당할 수 있는 속도로만 처리하도록 조절하는 것
+
+EC2
+
+| 액션 | 대상 | 하는 일 |
+| --- | --- | --- |
+| `aws:ec2:stop-instances` | 인스턴스 | 중지 (시간이 지나면 다시 시작하는 옵션) |
+| `aws:ec2:terminate-instances` | 인스턴스 | 종료 (되돌릴 수 없음) |
+| `aws:ec2:reboot-instances` | 인스턴스 | 재부팅 |
+| `aws:ec2:send-spot-instance-interruptions` | Spot 인스턴스 | Spot 회수 예고(2분 전 알림) 후 회수 |
+| `aws:ec2:asg-insufficient-instance-capacity-error` | Auto Scaling 그룹 | 그 ASG가 새 인스턴스를 못 띄우게 함(용량 부족 상황) |
+| `aws:ec2:api-insufficient-instance-capacity-error` | IAM Role | 그 역할의 인스턴스 생성 요청에 용량 부족 에러 |
+
+ECS
+
+| 액션 | 대상 | 하는 일 |
+| --- | --- | --- |
+| `aws:ecs:stop-task` | Task | Task 강제 종료 |
+| `aws:ecs:drain-container-instances` | 클러스터 | 컨테이너 인스턴스 일부(%)를 DRAINING으로 바꿔 Task를 다른 곳으로 옮김 |
+| `aws:ecs:task-cpu-stress` | Task | Task 안에서 CPU 과부하 |
+| `aws:ecs:task-io-stress` | Task | 디스크 I/O 과부하 |
+| `aws:ecs:task-kill-process` | Task | 특정 프로세스 강제 종료 |
+| `aws:ecs:task-network-latency` | Task | 네트워크 지연 추가 |
+| `aws:ecs:task-network-packet-loss` | Task | 패킷 손실 |
+| `aws:ecs:task-network-blackhole-port` | Task | 특정 포트 트래픽 차단 |
+
+EKS
+
+| 액션 | 대상 | 하는 일 |
+| --- | --- | --- |
+| `aws:eks:pod-delete` | Pod | Pod 삭제 |
+| `aws:eks:pod-cpu-stress` / `pod-memory-stress` / `pod-io-stress` | Pod | CPU·메모리·I/O 과부하 |
+| `aws:eks:pod-network-latency` / `pod-network-packet-loss` / `pod-network-blackhole-port` | Pod | 지연·손실·포트 차단 |
+| `aws:eks:terminate-nodegroup-instances` | 노드 그룹 | 노드 인스턴스 종료 |
+| `aws:eks:inject-kubernetes-custom-resource` | 클러스터 | Chaos Mesh·Litmus 같은 쿠버네티스 카오스 도구의 리소스를 대신 생성 |
+
+네트워크
+
+| 액션 | 대상 | 하는 일 |
+| --- | --- | --- |
+| `aws:network:disrupt-connectivity` | 서브넷 | 네트워크 ACL을 복제해서 차단 규칙을 붙임. 범위(`scope`)를 고를 수 있어요 (아래 표) |
+| `aws:network:disrupt-vpc-endpoint` | VPC 엔드포인트 | 엔드포인트로 가는 트래픽 차단 |
+| `aws:network:route-table-disrupt-cross-region-connectivity` | 서브넷 | 다른 리전으로 가는 경로 차단 |
+| `aws:network:transit-gateway-disrupt-cross-region-connectivity` | Transit Gateway | Transit Gateway의 리전 간 연결 차단 |
+| `aws:directconnect:virtual-interface-disconnect` | Direct Connect 가상 인터페이스 | 온프레미스 전용선 연결 끊기 |
+
+`disrupt-connectivity`의 차단 범위
+
+| scope | 막는 것 |
+| --- | --- |
+| `all` | 서브넷을 드나드는 모든 트래픽 (같은 서브넷 안의 통신은 허용) |
+| `availability-zone` | 다른 AZ 서브넷과의 VPC 내부 통신 |
+| `vpc` | VPC를 드나드는 트래픽 |
+| `prefix-list` | 지정한 IP 목록으로 가는 트래픽 |
+| `s3`, `s3express`, `dynamodb` | 해당 서비스 엔드포인트로 가는 트래픽 |
+- 모르는 용어
+    
+    
+    | 용어 | 의미 | 핵심 역할 |
+    | --- | --- | --- |
+    | Network ACL | 네트워크 접근 제어 목록 | 서브넷의 트래픽 허용/차단 |
+    | VPC Endpoint | VPC의 사설 서비스 연결 지점 | 인터넷을 거치지 않고 AWS 서비스에 접근 |
+    | NAT Gateway | 네트워크 주소 변환 게이트웨이 | Private 서버의 외부 인터넷 통신 |
+    | Transit Gateway | 중앙 네트워크 허브 | 여러 VPC와 네트워크를 연결 |
+    | Direct Connect | AWS 전용 네트워크 연결 | 회사 데이터센터와 AWS 연결 |
+    | disrupt-connectivity | 연결 방해·중단 | 네트워크 장애를 인위적으로 발생 |
+
+데이터베이스/스토리지/캐시
+
+| 액션 | 대상 | 하는 일 |
+| --- | --- | --- |
+| `aws:rds:reboot-db-instances` | RDS 인스턴스 | 재부팅 (Multi-AZ면 장애 조치를 강제하는 옵션) |
+| `aws:rds:failover-db-cluster` | Aurora 클러스터 | Writer 장애 조치 |
+| `aws:ebs:pause-volume-io` | EBS 볼륨 | 디스크 I/O를 완전히 멈춤 |
+| `aws:ebs:volume-io-latency` | EBS 볼륨 | I/O 지연 추가 |
+| `aws:elasticache:replicationgroup-interrupt-az-power` | ElastiCache | 특정 AZ의 캐시 노드 전원 중단 |
+| `aws:dynamodb:global-table-pause-replication` | DynamoDB 글로벌 테이블 | 리전 간 복제 일시 중지 |
+| `aws:memorydb:multi-region-cluster-pause-replication` | MemoryDB 멀티 리전 | 리전 간 복제 일시 중지 |
+| `aws:dsql:cluster-connection-failure` | Aurora DSQL | 연결 실패 주입 |
+| `aws:s3:bucket-pause-replication` | S3 버킷 | 버킷 복제 일시 중지 |
+
+서버리스·스트리밍
+
+| 액션 | 대상 | 하는 일 |
+| --- | --- | --- |
+| `aws:lambda:invocation-add-delay` | Lambda | 호출 시작을 지연 (콜드스타트·지연 재현) |
+| `aws:lambda:invocation-error` | Lambda | 호출을 실패로 처리 |
+| `aws:lambda:invocation-http-integration-response` | Lambda | 호출 대신 지정한 HTTP 응답(예: 500)을 돌려줌 |
+| `aws:kinesis:stream-provisioned-throughput-exception` | Kinesis | 처리량 초과 에러 |
+| `aws:kinesis:stream-expired-iterator-exception` | Kinesis | 만료된 반복자 에러 |
+
+Systems Manager
+
+| 액션 | 대상 | 하는 일 |
+| --- | --- | --- |
+| `aws:ssm:send-command` | EC2 인스턴스 | 인스턴스에서 SSM 문서(명령)를 실행. **FIS에 없는 장애는 이걸로 만들어요** (예: ECS 에이전트 중지 `systemctl stop ecs`) |
+| `aws:ssm:start-automation-execution` | 없음 | SSM Automation 런북 실행. 보안 그룹 변경이나 설정 바꾸기 같은 AWS API 작업을 장애로 만들 때 |
+
+FIS가 미리 만들어 둔 SSM 문서(send-command 용)
+
+지원 OS는 Amazon Linux 2023, Ubuntu, RHEL 8·9, CentOS 9이고, EC2에서만 동작합니다. ECS Task 장애 액션도 내부적으로 이 문서들을 사용합니다.
+
+| 문서 | 하는 일 |
+| --- | --- |
+| `AWSFIS-Run-CPU-Stress` | CPU 과부하 (stress-ng) |
+| `AWSFIS-Run-Memory-Stress` | 메모리 과부하 |
+| `AWSFIS-Run-IO-Stress` | 디스크 I/O 과부하 |
+| `AWSFIS-Run-Disk-Fill` | 디스크 채우기 |
+| `AWSFIS-Run-Kill-Process` | 프로세스 종료(SIGTERM 도는 SIGKILL) |
+| `AWSFIS-Run-Network-Latency` | 네트워크 지연(기본 200ms) |
+| `AWSFIS-Run-Network-Latency-Sources` | 특정 대상으로 가는 트래픽만 지연(IP, 도메인, AZ, S3 등) |
+| `AWSFIS-Run-Network-Packet-Loss` | 패킷 손실 |
+| `AWSFIS-Run-Network-Packet-Loss-Source` | 특정 대상만 패킷 손실 |
+| `AWSFIS-Run-Network-Blackhole-Port` | 특정 포트·프로토콜 차단(iptables) |
+
+```hcl
+시나리오 (미리 만들어 둔 실험 묶음, 예: "EC2 stress: CPU")
+ └─ 실험 템플릿 (액션 + 대상 + 중단 조건 + 역할)
+     └─ 액션 (예: aws:ssm:send-command)
+         └─ SSM 문서 (액션이 인스턴스 안에서 실제로 실행하는 스크립트)
+```
